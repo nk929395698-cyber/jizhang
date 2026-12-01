@@ -12,7 +12,7 @@ jobs:
 
       - name: Unzip project
         run: |
-          ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
+          ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" ! -name "*SigningKey*" | head -n 1)
           unzip -o "$ZIP_FILE" -d src_project
 
       - uses: actions/setup-java@v4
@@ -26,26 +26,25 @@ jobs:
 
       - name: Build Signed APK
         working-directory: src_project
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "Error: 未找到 KEYSTORE_BASE64，请先在 Settings -> Secrets and variables -> Actions 中添加。"
+            exit 1
+          fi
           if [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           fi
-          rm -f app/release.keystore
-          keytool -genkeypair -v \
-            -keystore app/release.keystore \
-            -alias dailyledger \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -storepass dailyledger \
-            -keypass dailyledger \
-            -dname "CN=DailyLedger, OU=Mobile, O=LocalApp, L=City, ST=State, C=CN"
+          echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > app/release.keystore
+          BUILD_NUM=${{ github.run_number }}
+          sed -i "s/versionCode [0-9]\+/versionCode $BUILD_NUM/" app/build.gradle
           gradle assembleRelease --no-daemon
           mkdir -p output
           APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          cp "$APK_PATH" output/DailyIncomeLedger-v1.0.0.apk
+          cp "$APK_PATH" "output/DailyIncomeLedger-b${BUILD_NUM}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: DailyIncomeLedger-APK
-          path: src_project/output/DailyIncomeLedger-v1.0.0.apk
+          path: src_project/output/*.apk
