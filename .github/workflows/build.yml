@@ -1,0 +1,51 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: |
+          ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
+          unzip -o "$ZIP_FILE" -d src_project
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Signed APK
+        working-directory: src_project
+        run: |
+          if [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+          rm -f app/release.keystore
+          keytool -genkeypair -v \
+            -keystore app/release.keystore \
+            -alias dailyledger \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass dailyledger \
+            -keypass dailyledger \
+            -dname "CN=DailyLedger, OU=Mobile, O=LocalApp, L=City, ST=State, C=CN"
+          gradle assembleRelease --no-daemon
+          mkdir -p output
+          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          cp "$APK_PATH" output/DailyIncomeLedger-v1.0.0.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DailyIncomeLedger-APK
+          path: src_project/output/DailyIncomeLedger-v1.0.0.apk
